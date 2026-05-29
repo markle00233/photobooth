@@ -69,12 +69,17 @@ def _list_frames(directory):
     for p in paths:
         rel = osp.relpath(p, directory).replace('\\', '/')
         group = frame_photo_group_number(p)
-        slots1 = load_frame_slots_json(p, capture_count=1)
+        slots = None
+        if group:
+            loaded = load_frame_slots_json(p, capture_count=group)
+            if loaded and len(loaded) >= group:
+                slots = [list(s) for s in loaded[:group]]
         out.append({
             'name': osp.basename(p),
             'rel': rel,
             'url': '/frames/' + rel,
             'group': group,
+            'slots': slots,
             'hint_match': CONFIG['frame_hint'] in rel.lower(),
         })
     return out

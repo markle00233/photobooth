@@ -169,6 +169,131 @@ main {
   display: flex;
 }
 
+.card .order-num {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: #fff;
+  font-size: 0.95rem;
+  font-weight: 700;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+}
+
+.card.selected.has-order .order-num {
+  display: flex;
+}
+
+.card.selected.has-order .check {
+  display: none;
+}
+
+.card.frame-card .frame-slots {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.card.frame-card .slot-marker {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px dashed rgba(255, 77, 109, 0.85);
+  border-radius: 4px;
+  background: rgba(255, 77, 109, 0.2);
+  color: #fff;
+  font-size: clamp(0.65rem, 3.5vw, 0.95rem);
+  font-weight: 800;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+  box-sizing: border-box;
+}
+
+.photo-order-bar {
+  margin-top: 1rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border);
+}
+
+.photo-order-bar .order-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  align-items: flex-end;
+}
+
+.order-chip {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.35rem;
+  cursor: grab;
+  user-select: none;
+}
+
+.order-chip:active {
+  cursor: grabbing;
+}
+
+.order-chip.dragging {
+  opacity: 0.45;
+}
+
+.order-chip .slot-label {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.order-chip img {
+  width: 72px;
+  height: 96px;
+  object-fit: cover;
+  border-radius: 8px;
+  border: 2px solid var(--selected);
+}
+
+.order-chip .chip-actions {
+  display: flex;
+  gap: 0.25rem;
+}
+
+.order-chip .chip-actions button {
+  border: 1px solid var(--border);
+  background: #252530;
+  color: var(--text);
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 0.85rem;
+  line-height: 1;
+}
+
+.order-chip .chip-actions button:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.order-chip.order-placeholder .placeholder-box {
+  width: 72px;
+  height: 96px;
+  border-radius: 8px;
+  border: 2px dashed var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  font-size: 1.5rem;
+}
+
 .card.recommended::after {
   content: "JP";
   position: absolute;
