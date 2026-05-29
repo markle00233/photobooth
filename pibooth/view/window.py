@@ -4,6 +4,7 @@
 """
 
 import os
+import sys
 import time
 import contextlib
 import pygame
@@ -61,8 +62,12 @@ class PiWindow(object):
 
         pygame.display.set_caption(title)
         self.is_fullscreen = False
-        self.display_size = (info.current_w, info.current_h)
+        self.display_size = (max(1, info.current_w), max(1, info.current_h))
         self.surface = pygame.display.set_mode(self.__size, pygame.RESIZABLE)
+        # current_w/h are unreliable before the first set_mode; refresh for correct fullscreen / portrait
+        info = pygame.display.Info()
+        if info.current_w > 0 and info.current_h > 0:
+            self.display_size = (info.current_w, info.current_h)
 
         self._buffered_images = {}
         self._current_background = None
@@ -237,6 +242,12 @@ class PiWindow(object):
         if self._current_foreground:
             self._update_foreground(*self._current_foreground)
 
+    def flush_display(self):
+        """Repaint and push the framebuffer (use before/after OS print dialogs)."""
+        from pibooth.view.display_keepalive import ensure_window_visible
+
+        ensure_window_visible(self)
+
     def show_oops(self):
         """Show failure view in case of exception.
         """
@@ -266,6 +277,13 @@ class PiWindow(object):
             self._update_background(background.ChooseBackground(choices, self.arrow_location, self.arrow_offset))
         else:
             self._update_background(background.ChosenBackground(choices, selected))
+
+    def get_layout_choice_rects(self):
+        """Screen rects for each layout thumbnail on the choose screen."""
+        bg = self._current_background
+        if isinstance(bg, background.ChooseBackground):
+            return list(bg.choice_hit_rects)
+        return []
 
     def show_image(self, pil_image=None, pos=CENTER):
         """Show PIL image as it (no resize).
@@ -371,14 +389,28 @@ class PiWindow(object):
         """
         if self.is_fullscreen:
             self.is_fullscreen = False  # Set before resize
-            pygame.mouse.set_cursor(*self._cursor)
+            if sys.platform == 'win32':
+                pygame.mouse.set_visible(True)
+            else:
+                pygame.mouse.set_cursor(*self._cursor)
             self.surface = pygame.display.set_mode(self.__size, pygame.RESIZABLE)
         else:
             self.is_fullscreen = True  # Set before resize
-            # Make an invisible cursor (don't use pygame.mouse.set_visible(False) because
-            # the mouse event will always return the window bottom-right coordinate)
-            pygame.mouse.set_cursor((8, 8), (0, 0), (0, 0, 0, 0, 0, 0, 0, 0), (0, 0, 0, 0, 0, 0, 0, 0))
+            if sys.platform == 'win32':
+                pygame.mouse.set_visible(True)
+            else:
+                # Make an invisible cursor (don't use pygame.mouse.set_visible(False) because
+                # the mouse event will always return the window bottom-right coordinate)
+                pygame.mouse.set_cursor((8, 8), (0, 0), (0, 0, 0, 0, 0, 0, 0, 0), (0, 0, 0, 0, 0, 0, 0, 0))
+            inf = pygame.display.Info()
+            w, h = inf.current_w, inf.current_h
+            if w <= 0 or h <= 0:
+                w, h = self.display_size
+            self.display_size = (w, h)
             self.surface = pygame.display.set_mode(self.display_size, pygame.FULLSCREEN)
+            inf = pygame.display.Info()
+            if inf.current_w > 0 and inf.current_h > 0:
+                self.display_size = (inf.current_w, inf.current_h)
 
         self.update()
 

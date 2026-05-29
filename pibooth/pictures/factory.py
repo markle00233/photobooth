@@ -2,6 +2,14 @@
 
 import os
 import os.path as osp
+import sys
+
+# Must run before ``import cv2`` (this module loads early via plugins → pictures).
+if sys.platform == 'win32':
+    os.environ.setdefault('OPENCV_VIDEOIO_PRIORITY_MSMF', '1')
+    os.environ.setdefault('OPENCV_VIDEOIO_PRIORITY_OBSENSOR', '0')
+    os.environ.setdefault('OPENCV_VIDEOIO_MSMF_ENABLE_HW_TRANSFORMS', '0')
+
 from pibooth import fonts
 from pibooth.utils import LOGGER
 from pibooth.pictures import sizing
@@ -45,7 +53,7 @@ class PictureFactory(object):
     LEFT = 'left'
 
     def __init__(self, width, height, *images):
-        assert len(images) in range(1, 5), "1 to 4 images can be concatenated"
+        assert len(images) in range(1, 7), "1 to 6 images can be concatenated"
         self._texts = []
         self._texts_height = 0
         self._final = None
@@ -57,6 +65,7 @@ class PictureFactory(object):
         self._overlay_image = None
         self._background_color = (255, 255, 255)
         self._background_image = None
+        self._background_gradient = None
 
         self.name = self.__class__.__name__
         self.width = width
@@ -74,6 +83,23 @@ class PictureFactory(object):
         :return: (image_x, image_y, image_width, image_height)
         :rtype: tuple
         """
+        n = len(self._images)
+        if n in (5, 6):
+            from pibooth.pictures.frame_composite import default_slots_geometric_multi_margin
+
+            norms = default_slots_geometric_multi_margin(
+                int(self._margin), n, self.width, self.height)
+            if norms:
+                w, h = self.width, self.height
+                for xn, yn, wn, hn in norms:
+                    yield (
+                        int(round(xn * w)),
+                        int(round(yn * h)),
+                        int(round(wn * w)),
+                        int(round(hn * h)),
+                    )
+                return
+
         image_x = self._margin
         image_y = self._margin
         total_width = self.width - 2 * self._margin
@@ -195,6 +221,8 @@ class PictureFactory(object):
             # Adjust position to have identical margin between borders and images
             if len(self._images) < 4:
                 pos_x, pos_y = pos_x + (max_w - width) // 2, pos_y + (max_h - height) // 2
+            elif len(self._images) > 4:
+                pos_x, pos_y = pos_x + (max_w - width) // 2, pos_y + (max_h - height) // 2
             elif count == 1:
                 pos_x, pos_y = pos_x + (max_w - width) * 2 // 3, pos_y + (max_h - height) * 2 // 3
             elif count == 2:
@@ -295,7 +323,19 @@ class PictureFactory(object):
             if not osp.isfile(color_or_path):
                 raise ValueError("Invalid background image '{}'".format(color_or_path))
             self._background_image = color_or_path
+        self._background_gradient = None
         self._final = None  # Force rebuild
+
+    def set_background_gradient(self, color_top, color_bottom):
+        """Fill background with a vertical RGB gradient (top → bottom)."""
+        assert len(color_top) == 3 and len(color_bottom) == 3
+        self._background_gradient = (
+            tuple(int(max(0, min(255, c))) for c in color_top[:3]),
+            tuple(int(max(0, min(255, c))) for c in color_bottom[:3]),
+        )
+        self._background_color = self._background_gradient[0]
+        self._background_image = None
+        self._final = None
 
     def set_overlay(self, image_path):
         """Set an image that will be paste over the final picture.
@@ -373,11 +413,13 @@ class PictureFactory(object):
 
         return self._final
 
-    def save(self, path):
+    def save(self, path, dpi=None):
         """Build if not already done and save final image in a file.
 
         :param path: path to save
         :type path: str
+        :param dpi: optional (x, y) DPI for JPEG/PNG metadata (Windows Explorer / print drivers)
+        :type dpi: int or tuple
 
         :return: PIL.Image instance
         :rtype: object
@@ -387,7 +429,13 @@ class PictureFactory(object):
             os.mkdir(dirname)
         image = self.build()
         LOGGER.info("Save image '%s'", path)
-        image.save(path)
+        save_kw = {}
+        if dpi is not None:
+            if isinstance(dpi, int):
+                save_kw['dpi'] = (dpi, dpi)
+            elif isinstance(dpi, (tuple, list)) and len(dpi) >= 2:
+                save_kw['dpi'] = (int(dpi[0]), int(dpi[1]))
+        image.save(path, **save_kw)
         return image
 
 
@@ -432,6 +480,20 @@ class PilPictureFactory(PictureFactory):
         if self._background_image:
             bg = Image.open(self._background_image)
             image, _, _ = self._image_resize_keep_ratio(bg, self.width, self.height, True)
+        elif self._background_gradient:
+            c1, c2 = self._background_gradient
+            w, h = self.width, self.height
+            image = Image.new('RGB', (w, h))
+            px = image.load()
+            h1 = max(1, h - 1)
+            for y in range(h):
+                t = y / h1
+                r = int(c1[0] * (1 - t) + c2[0] * t)
+                g = int(c1[1] * (1 - t) + c2[1] * t)
+                b = int(c1[2] * (1 - t) + c2[2] * t)
+                row = (r, g, b)
+                for x in range(w):
+                    px[x, y] = row
         else:
             image = Image.new('RGB', (self.width, self.height), color=self._background_color)
         return image
@@ -520,6 +582,13 @@ class OpenCvPictureFactory(PictureFactory):
         if self._background_image:
             bg = cv2.cvtColor(cv2.imread(self._background_image), cv2.COLOR_BGR2RGB)
             image, _, _ = self._image_resize_keep_ratio(bg, self.width, self.height, True)
+        elif self._background_gradient:
+            c1, c2 = self._background_gradient
+            t = np.linspace(0.0, 1.0, self.height, dtype=np.float32).reshape(-1, 1, 1)
+            c1n = np.array(c1, dtype=np.float32).reshape(1, 1, 3)
+            c2n = np.array(c2, dtype=np.float32).reshape(1, 1, 3)
+            row = (c1n * (1.0 - t) + c2n * t).astype(np.uint8)
+            image = np.repeat(row, self.width, axis=1)
         else:
             # Small optimization for all white or all black (or all grey...) background
             if self._background_color[0] == self._background_color[1] and self._background_color[1] == self._background_color[2]:

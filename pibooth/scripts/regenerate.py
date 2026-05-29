@@ -13,7 +13,8 @@ from PIL import Image
 from pibooth.utils import LOGGER, configure_logging
 from pibooth.plugins import create_plugin_manager
 from pibooth.config import PiConfigParser
-from pibooth.pictures import get_picture_factory
+from pibooth.pictures import get_picture_factory_for_cfg, output_dpi_from_cfg
+from pibooth.pictures.frame_composite import apply_frame_if_configured
 from pibooth.counters import Counters
 
 
@@ -54,13 +55,20 @@ def regenerate_all_images(plugin_manager, config, basepath):
             LOGGER.warning("Folder %s doesn't contain the correct number of pictures", captures_folder_path)
             continue
 
-        default_factory = get_picture_factory(captures, config.get('PICTURE', 'orientation'))
+        default_factory = get_picture_factory_for_cfg(config, captures)
         factory = plugin_manager.hook.pibooth_setup_picture_factory(cfg=config,
                                                                     opt_index=idx,
                                                                     factory=default_factory)
 
         picture_file = osp.join(basepath, captures_folder + "_pibooth.jpg")
-        factory.save(picture_file)
+        img = factory.build()
+        img = apply_frame_if_configured(config, idx, img)
+        dirname = osp.dirname(osp.abspath(picture_file))
+        if not osp.isdir(dirname):
+            os.makedirs(dirname)
+        LOGGER.info("Save regenerated image '%s'", picture_file)
+        d = output_dpi_from_cfg(config)
+        img.save(picture_file, dpi=(d, d))
 
 
 def main():

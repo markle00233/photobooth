@@ -61,6 +61,19 @@ def pibooth_setup_picture_factory(cfg, opt_index, factory):
     """
 
 
+@hookspec
+def pibooth_before_final_picture(cfg, app, captures, win):
+    """Called right after raw captures are saved to disk, before the final
+    composite is built. Plugins may change ``cfg`` (e.g. ``[PICTURE] wheel_color``)
+    or show UI so the user picks strip colors before :py:meth:`factory.build`.
+
+    :param cfg: application configuration
+    :param app: application instance
+    :param captures: list of captures returned by ``app.camera.get_captures()``
+    :param win: graphical window instance
+    """
+
+
 @hookspec(firstresult=True)
 def pibooth_setup_camera(cfg):
     """Hook used to setup the ``camera`` interface.
@@ -414,6 +427,52 @@ def state_processing_exit(cfg, app, win):
     :param app: application instance
     :param win: graphical window instance
     """
+
+
+# --- Strip design (after raw save, before JPEG build) -------------------------
+
+
+@hookspec
+def state_strip_design_enter(cfg, app, win):
+    """Enter interactive strip design (e.g. wheel_color) before final composite."""
+
+
+@hookspec
+def state_strip_design_do(cfg, app, win, events):
+    """Handle input for strip design UI."""
+
+
+@hookspec(firstresult=True)
+def state_strip_design_validate(cfg, app, win, events):
+    """Return ``finalize_picture`` when design is confirmed, or ``preview`` to retake captures."""
+
+
+@hookspec
+def state_strip_design_exit(cfg, app, win):
+    """Leave strip design state."""
+
+
+# --- Finalize picture (build + save JPEG) -----------------------------------
+
+
+@hookspec
+def state_finalize_picture_enter(cfg, app, win):
+    """Enter state that builds and saves the final picture file."""
+
+
+@hookspec
+def state_finalize_picture_do(cfg, app, win, events):
+    """Build composite, save JPEG, optional animation frames."""
+
+
+@hookspec(firstresult=True)
+def state_finalize_picture_validate(cfg, app, win, events):
+    """Return ``print`` or ``finish`` like processing validate."""
+
+
+@hookspec
+def state_finalize_picture_exit(cfg, app, win):
+    """After JPEG is saved (e.g. increment taken counter)."""
 
 
 # --- PrintView State ----------------------------------------------------------

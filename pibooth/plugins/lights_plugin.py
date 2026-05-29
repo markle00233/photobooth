@@ -46,10 +46,13 @@ class LightsPlugin(object):
 
     @pibooth.hookimpl
     def state_choose_exit(self, app):
-        if app.capture_nbr == app.capture_choices[0]:
+        if not app.capture_nbr:
+            return
+        idx = app.capture_choices.index(app.capture_nbr)
+        if idx == 0:
             app.leds.capture.on()
             app.leds.printer.off()
-        elif app.capture_nbr == app.capture_choices[1]:
+        else:
             app.leds.printer.on()
             app.leds.capture.off()
 

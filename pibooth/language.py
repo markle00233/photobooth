@@ -67,6 +67,7 @@ DEFAULT = {
         'intro': "Take a photo",
         'intro_print': "Or you can\nstill print\nthis photo",
         'choose': "Choose your layout",
+        'back': "Back",
         '1': "1 photo",
         '2': "2 photos",
         '3': "3 photos",

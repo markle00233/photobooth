@@ -205,50 +205,72 @@ class IntroBackground(Background):
     def resize(self, screen):
         Background.resize(self, screen)
         if self._need_update and self.arrow_location != ARROW_HIDDEN:
+            portrait = self._rect.height >= self._rect.width
             if self.arrow_location == ARROW_TOUCH:
-                size = (self._rect.width * 0.2, self._rect.height * 0.2)
+                if portrait:
+                    size = (self._rect.width * 0.25, self._rect.height * 0.18)
+                    x = int(self._rect.centerx - size[0] / 2)
+                    y = int(self._rect.height * 0.55)
+                else:
+                    size = (self._rect.width * 0.2, self._rect.height * 0.2)
+                    x = int(self._rect.width * 0.2)
+                    y = int(self._rect.height // 2)
 
                 self.left_arrow = pictures.get_pygame_image("camera.png", size, vflip=False, color=self._text_color)
-
-                x = int(self._rect.width * 0.2)
-                y = int(self._rect.height // 2)
             else:
-                size = (self._rect.width * 0.3, self._rect.height * 0.3)
+                if portrait:
+                    size = (self._rect.width * 0.35, self._rect.height * 0.22)
+                else:
+                    size = (self._rect.width * 0.3, self._rect.height * 0.3)
 
                 vflip = True if self.arrow_location == ARROW_TOP else False
                 self.left_arrow = pictures.get_pygame_image("arrow.png", size, vflip=vflip, color=self._text_color)
 
-                x = int(self._rect.left + self._rect.width // 4
-                        - self.left_arrow.get_rect().width // 2)
+                if portrait:
+                    x = int(self._rect.centerx - self.left_arrow.get_rect().width // 2)
+                else:
+                    x = int(self._rect.left + self._rect.width // 4
+                            - self.left_arrow.get_rect().width // 2)
                 if self.arrow_location == ARROW_TOP:
                     y = self._rect.top + 10
                 else:
-                    y = int(self._rect.top + 2 * self._rect.height // 3)
+                    y = int(self._rect.top + (0.63 if portrait else (2 / 3)) * self._rect.height)
 
             self.left_arrow_pos = (x - self.arrow_offset, y)
 
     def resize_texts(self):
         """Update text surfaces.
         """
+        portrait = self._rect.height >= self._rect.width
         if self.arrow_location == ARROW_HIDDEN:
+            width = (self._rect.width * 0.9) if portrait else (self._rect.width / 2 - 2 * self._text_border)
             rect = pygame.Rect(self._text_border, self._text_border,
-                               self._rect.width / 2 - 2 * self._text_border,
+                               width,
                                self._rect.height - 2 * self._text_border)
+            if portrait:
+                rect.centerx = self._rect.centerx
             align = 'center'
         elif self.arrow_location == ARROW_BOTTOM:
-            rect = pygame.Rect(self._text_border, self._text_border,
-                               self._rect.width / 2 - 2 * self._text_border,
-                               self._rect.height * 0.6 - self._text_border)
+            width = (self._rect.width * 0.88) if portrait else (self._rect.width / 2 - 2 * self._text_border)
+            height = (self._rect.height * 0.45) if portrait else (self._rect.height * 0.6 - self._text_border)
+            rect = pygame.Rect(self._text_border, self._text_border, width, height)
+            if portrait:
+                rect.centerx = self._rect.centerx
             align = 'bottom-center'
         elif self.arrow_location == ARROW_TOUCH:
-            rect = pygame.Rect(self._text_border, self._text_border,
-                               self._rect.width / 2 - 2 * self._text_border,
-                               self._rect.height * 0.4 - self._text_border)
+            width = (self._rect.width * 0.88) if portrait else (self._rect.width / 2 - 2 * self._text_border)
+            height = (self._rect.height * 0.35) if portrait else (self._rect.height * 0.4 - self._text_border)
+            rect = pygame.Rect(self._text_border, self._text_border, width, height)
+            if portrait:
+                rect.centerx = self._rect.centerx
             align = 'bottom-center'
         else:
+            width = (self._rect.width * 0.88) if portrait else (self._rect.width / 2 - 2 * self._text_border)
             rect = pygame.Rect(self._text_border, self._rect.height * 0.4,
-                               self._rect.width / 2 - 2 * self._text_border,
+                               width,
                                self._rect.height * 0.6 - self._text_border)
+            if portrait:
+                rect.centerx = self._rect.centerx
             align = 'top-center'
         Background.resize_texts(self, rect, align)
 
@@ -321,11 +343,9 @@ class ChooseBackground(Background):
         Background.__init__(self, "choose")
         self.arrow_location = arrow_location
         self.arrow_offset = arrow_offset
-        self.choices = choices
-        self.layout0 = None
-        self.layout0_pos = None
-        self.layout1 = None
-        self.layout1_pos = None
+        self.choices = tuple(choices)
+        self.layout_items = []
+        self.choice_hit_rects = []
         self.left_arrow = None
         self.left_arrow_pos = None
         self.right_arrow = None
@@ -334,44 +354,67 @@ class ChooseBackground(Background):
     def resize(self, screen):
         Background.resize(self, screen)
         if self._need_update:
-            size = (self._rect.width * 0.45, self._rect.height * 0.6)
-            self.layout0 = pictures.get_pygame_layout_image(
-                self._text_color, self._background_color, self.choices[0], size)
-            self.layout1 = pictures.get_pygame_layout_image(
-                self._text_color, self._background_color, self.choices[1], size)
-
-            inter = (self._rect.width - 2 * self.layout0.get_rect().width) // 3
-
-            x0 = int(self._rect.left + inter)
-            x1 = int(self._rect.left + 2 * inter + self.layout0.get_rect().width)
+            n = len(self.choices)
             y = int(self._rect.top + self._rect.height * 0.3)
+            self.layout_items = []
+            self.choice_hit_rects = []
 
-            self.layout0_pos = (x0, y)
-            self.layout1_pos = (x1, y)
+            if n <= 2:
+                size = (int(self._rect.width * 0.45), int(self._rect.height * 0.6))
+                layouts = [
+                    pictures.get_pygame_layout_image(
+                        self._text_color, self._background_color, self.choices[i], size)
+                    for i in range(n)
+                ]
+                if n == 1:
+                    x0 = int(self._rect.centerx - layouts[0].get_rect().width // 2)
+                    positions = [(x0, y)]
+                else:
+                    inter = (self._rect.width - 2 * layouts[0].get_rect().width) // 3
+                    x0 = int(self._rect.left + inter)
+                    x1 = int(self._rect.left + 2 * inter + layouts[0].get_rect().width)
+                    positions = [(x0, y), (x1, y)]
+            else:
+                frac = 0.88 / float(n)
+                cell_w = int(self._rect.width * frac)
+                size = (cell_w, int(self._rect.height * 0.6))
+                gap = int((self._rect.width - n * cell_w) / float(n + 1))
+                layouts = []
+                positions = []
+                for i, choice in enumerate(self.choices):
+                    lay = pictures.get_pygame_layout_image(
+                        self._text_color, self._background_color, choice, size)
+                    layouts.append(lay)
+                    x = int(self._rect.left + gap + i * (cell_w + gap))
+                    positions.append((x, y))
 
-            if self.arrow_location in [ARROW_TOP, ARROW_BOTTOM]:
+            for lay, pos in zip(layouts, positions):
+                self.layout_items.append((lay, pos))
+                self.choice_hit_rects.append(
+                    pygame.Rect(pos[0], pos[1], lay.get_rect().width, lay.get_rect().height))
+
+            if n == 2 and self.arrow_location in (ARROW_TOP, ARROW_BOTTOM):
                 if self.arrow_location == ARROW_TOP:
-                    y = 5
+                    ay = 5
                     x_offset = 30
-                    size = (self._rect.width * 0.1, self._rect.top + y + 30)
+                    arr_size = (self._rect.width * 0.1, self._rect.top + ay + 30)
                 else:
                     x_offset = 0
-                    y = self.layout0_pos[1] + self.layout0.get_rect().height + 5
-                    size = (self._rect.width * 0.1, self._rect.bottom - y - 5)
-
-                vflip = True if self.arrow_location == ARROW_TOP else False
-                self.left_arrow = pictures.get_pygame_image("arrow.png", size, vflip=vflip,
-                                                            color=self._text_color)
-                self.right_arrow = pictures.get_pygame_image("arrow.png", size, hflip=True,
-                                                             vflip=vflip, color=self._text_color)
-
-                inter = (self._rect.width - 2 * self.left_arrow.get_rect().width) // 4
-
-                x0 = int(self._rect.left + inter) - x_offset
-                x1 = int(self._rect.left + 3 * inter + self.left_arrow.get_rect().width) + x_offset
-
-                self.left_arrow_pos = (x0 - self.arrow_offset, y)
-                self.right_arrow_pos = (x1 + self.arrow_offset, y)
+                    ay = positions[0][1] + layouts[0].get_rect().height + 5
+                    arr_size = (self._rect.width * 0.1, self._rect.bottom - ay - 5)
+                vflip = self.arrow_location == ARROW_TOP
+                self.left_arrow = pictures.get_pygame_image(
+                    "arrow.png", arr_size, vflip=vflip, color=self._text_color)
+                self.right_arrow = pictures.get_pygame_image(
+                    "arrow.png", arr_size, hflip=True, vflip=vflip, color=self._text_color)
+                arr_inter = (self._rect.width - 2 * self.left_arrow.get_rect().width) // 4
+                ax0 = int(self._rect.left + arr_inter) - x_offset
+                ax1 = int(self._rect.left + 3 * arr_inter + self.left_arrow.get_rect().width) + x_offset
+                self.left_arrow_pos = (ax0 - self.arrow_offset, ay)
+                self.right_arrow_pos = (ax1 + self.arrow_offset, ay)
+            else:
+                self.left_arrow = None
+                self.right_arrow = None
 
     def resize_texts(self):
         """Update text surfaces.
@@ -382,10 +425,11 @@ class ChooseBackground(Background):
 
     def paint(self, screen):
         Background.paint(self, screen)
-        screen.blit(self.layout0, self.layout0_pos)
-        screen.blit(self.layout1, self.layout1_pos)
-        if self.arrow_location in [ARROW_TOP, ARROW_BOTTOM]:
+        for lay, pos in self.layout_items:
+            screen.blit(lay, pos)
+        if self.left_arrow and self.left_arrow_pos:
             screen.blit(self.left_arrow, self.left_arrow_pos)
+        if self.right_arrow and self.right_arrow_pos:
             screen.blit(self.right_arrow, self.right_arrow_pos)
 
 

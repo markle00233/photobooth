@@ -5,7 +5,15 @@
 """
 
 import os
+import sys
 import os.path as osp
+
+if sys.platform == 'win32':
+    # MSMF: normal USB webcams. OBSENSOR=0: Orbbec backend in OpenCV 4.8+ breaks many UVC devices on Windows.
+    os.environ.setdefault('OPENCV_VIDEOIO_PRIORITY_MSMF', '1')
+    os.environ.setdefault('OPENCV_VIDEOIO_PRIORITY_OBSENSOR', '0')
+    # Some USB webcams return blank frames until HW transforms are off.
+    os.environ.setdefault('OPENCV_VIDEOIO_MSMF_ENABLE_HW_TRANSFORMS', '0')
 import tempfile
 import shutil
 import logging
@@ -26,6 +34,11 @@ from pibooth.utils import (LOGGER, PoolingTimer, configure_logging, get_crash_me
 from pibooth.states import StateMachine
 from pibooth.plugins import create_plugin_manager
 from pibooth.view import PiWindow
+from pibooth.view.display_keepalive import (
+    KEEP_PICTURE_STATES,
+    maybe_restore_during_print,
+    window_visible_guard_active,
+)
 from pibooth.config import PiConfigParser, PiConfigMenu
 from pibooth.printer import PRINTER_TASKS_UPDATED, Printer
 
@@ -41,6 +54,19 @@ except BadPinFactory:
 
 
 BUTTONDOWN = pygame.USEREVENT + 1
+
+
+def _redisplay_needed_after_wm_dialog(events):
+    """Fullscreen pygame on Windows often keeps a black buffer after the shell print dialog closes."""
+    for event in events:
+        if event.type == pygame.ACTIVEEVENT and getattr(event, 'gain', 0):
+            return True
+        wfg = getattr(pygame, 'WINDOWFOCUSGAINED', None)
+        if wfg is not None and event.type == wfg:
+            return True
+        if event.type == pygame.VIDEOEXPOSE:
+            return True
+    return False
 
 
 class PiApplication(object):
@@ -111,6 +137,8 @@ class PiApplication(object):
         self._machine.add_state('preview')
         self._machine.add_state('capture')
         self._machine.add_state('processing')
+        self._machine.add_state('strip_design')
+        self._machine.add_state('finalize_picture')
         self._machine.add_state('print')
         self._machine.add_state('finish')
 
@@ -119,7 +147,9 @@ class PiApplication(object):
         # Change them may break plugins compatibility
         self.capture_nbr = None
         self.capture_date = None
-        self.capture_choices = (4, 1)
+        self.capture_choices = (4, 3, 1)
+        self._back_button_rect = None
+        self._nav_back = None
         self.previous_picture = None
         self.previous_animated = None
         self.previous_picture_file = None
@@ -143,7 +173,8 @@ class PiApplication(object):
         self.printer = Printer(config.get('PRINTER', 'printer_name'),
                                config.getint('PRINTER', 'max_pages'),
                                config.gettyped('PRINTER', 'printer_options'),
-                               self.count)
+                               self.count,
+                               windows_use_shell_print=config.getboolean('PRINTER', 'windows_print_use_shell'))
         # ---------------------------------------------------------------------
 
     def _initialize(self):
@@ -158,7 +189,7 @@ class PiApplication(object):
         # Set the captures choices
         choices = self._config.gettuple('PICTURE', 'captures', int)
         for chx in choices:
-            if chx not in [1, 2, 3, 4]:
+            if chx not in (1, 2, 3, 4, 5, 6):
                 LOGGER.warning("Invalid captures number '%s' in config, fallback to '%s'",
                                chx, self.capture_choices)
                 choices = self.capture_choices
@@ -340,27 +371,57 @@ class PiApplication(object):
                 return event
         return None
 
+    def find_back_event(self, events):
+        """Return the first event that hits the on-screen Back button."""
+        from pibooth.view.ui_controls import find_back_event as _find_back
+
+        return _find_back(self._window.display_size, events, self._back_button_rect)
+
     def find_choice_event(self, events):
         """Return the first found event if found in the list.
         """
+        choices = self.capture_choices
+        hit_rects = self._window.get_layout_choice_rects()
         for event in events:
-            if event.type == pygame.KEYDOWN and event.key == pygame.K_LEFT:
-                return event
-            if event.type == pygame.KEYDOWN and event.key == pygame.K_RIGHT:
-                return event
-            if (event.type == pygame.MOUSEBUTTONUP and event.button in (1, 2, 3)) or event.type == pygame.FINGERUP:
+            if event.type == pygame.KEYDOWN:
+                if event.key == pygame.K_LEFT and len(choices) >= 1:
+                    event.choice_index = 0
+                    return event
+                if event.key == pygame.K_RIGHT and len(choices) >= 2:
+                    event.choice_index = len(choices) - 1
+                    return event
+                if pygame.K_1 <= event.key <= pygame.K_6:
+                    idx = event.key - pygame.K_1
+                    if idx < len(choices):
+                        event.choice_index = idx
+                        return event
+            if (event.type == pygame.MOUSEBUTTONUP and event.button in (1, 2, 3)) \
+                    or event.type == pygame.FINGERUP:
                 pos = get_event_pos(self._window.display_size, event)
+                if hit_rects:
+                    for idx, rect in enumerate(hit_rects):
+                        if rect.collidepoint(pos):
+                            event.choice_index = idx
+                            return event
                 rect = self._window.get_rect()
-                if pygame.Rect(0, 0, rect.width // 2, rect.height).collidepoint(pos):
-                    event.key = pygame.K_LEFT
+                third = rect.width // max(1, len(choices))
+                if len(choices) >= 3:
+                    if pos[0] < rect.left + third:
+                        event.choice_index = 0
+                    elif pos[0] < rect.left + 2 * third:
+                        event.choice_index = 1
+                    else:
+                        event.choice_index = 2
+                elif len(choices) == 2:
+                    event.choice_index = 0 if pos[0] < rect.centerx else 1
                 else:
-                    event.key = pygame.K_RIGHT
+                    event.choice_index = 0
                 return event
             if event.type == BUTTONDOWN:
-                if event.capture:
-                    event.key = pygame.K_LEFT
+                if len(choices) == 2:
+                    event.choice_index = 0 if event.capture else 1
                 else:
-                    event.key = pygame.K_RIGHT
+                    event.choice_index = 0 if event.capture else len(choices) - 1
                 return event
         return None
 
@@ -400,6 +461,16 @@ class PiApplication(object):
                     self._menu = None
                 else:
                     self._machine.process(events)
+
+                if not (self._menu and self._menu.is_shown()):
+                    state = self._machine.active_state
+                    keep_picture = (
+                        state in KEEP_PICTURE_STATES
+                        and self.previous_picture is not None
+                    )
+                    if keep_picture or _redisplay_needed_after_wm_dialog(events):
+                        self._window.update()
+                    maybe_restore_during_print(self)
 
                 pygame.display.update()
                 clock.tick(fps)  # Ensure the program will never run at more than <fps> frames per second

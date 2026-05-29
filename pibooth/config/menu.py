@@ -3,8 +3,11 @@
 """Pibooth config menu.
 """
 
+from io import BytesIO
+
 import pygame
 import pygame_menu as pgm
+from pygame_menu.baseimage import BaseImage
 import pygame_vkeyboard as vkb
 import pibooth
 from pibooth import fonts
@@ -90,6 +93,7 @@ class PiConfigMenu(object):
         self.pm = plugins_manager
         self._changed = False
         self._close_callback = onclose
+        self._wheel_strip_preview = None
 
         size = self.win.get_rect().size
         self.size = (min(600, size[0]), min(400, size[1]))
@@ -135,6 +139,20 @@ class PiConfigMenu(object):
         for name, option in DEFAULT[section].items():
             if option[2]:
                 title = pattern.format(option[2])
+                if section == 'PICTURE' and name == 'wheel_color':
+                    rgb = self._rgb_tuple_for_wheel_color(self.cfg)
+                    menu.add.color_input(title,
+                                         "rgb",
+                                         default=rgb,
+                                         input_separator=',',
+                                         onchange=self._on_wheel_color_changed,
+                                         previsualization_width=2,
+                                         section=section,
+                                         option=name)
+                    menu.add.label('Strip preview (approx.)', font_size=14)
+                    self._wheel_strip_preview = menu.add.image(
+                        self._wheel_preview_baseimage(rgb), scale_smooth=True)
+                    continue
                 if isinstance(option[3], str):
                     menu.add.text_input(title,
                                         onchange=self._on_text_changed,
@@ -176,6 +194,72 @@ class PiConfigMenu(object):
 
         menu.add.vertical_margin(20)
         return menu
+
+    @staticmethod
+    def _rgb_tuple_for_wheel_color(cfg):
+        """Return one (R,G,B) for ColorInput from [PICTURE] wheel_color or legacy backgrounds."""
+        try:
+            if cfg.has_option('PICTURE', 'wheel_color'):
+                v = cfg.gettyped('PICTURE', 'wheel_color')
+            else:
+                v = cfg.gettyped('PICTURE', 'backgrounds')
+        except Exception:
+            return 128, 128, 128
+        if isinstance(v, (list, tuple)) and len(v) >= 1:
+            first = v[0]
+            if isinstance(first, (list, tuple)) and len(first) == 3:
+                return tuple(int(x) for x in first[:3])
+            if len(v) == 3 and all(isinstance(x, (int, float)) for x in v):
+                return tuple(int(x) for x in v[:3])
+        return 128, 128, 128
+
+    def _strip_preview_surface(self, rgb):
+        """Mini layout: 2x2 placeholders on strip background (like final card)."""
+        w = max(120, min(360, self.size[0] - 60))
+        h = int(w * 1.35)
+        surf = pygame.Surface((w, h))
+        surf.fill(rgb)
+        grid_h = int(h * 0.55)
+        pad = 10
+        cell_w = (w - 3 * pad) // 2
+        cell_h = (grid_h - 3 * pad) // 2
+        for row in range(2):
+            for col in range(2):
+                x = pad + col * (cell_w + pad)
+                y = pad + row * (cell_h + pad)
+                pygame.draw.rect(surf, (70, 70, 70), (x, y, cell_w, cell_h), 1)
+                shade = (
+                    min(255, rgb[0] + 35),
+                    min(255, rgb[1] + 35),
+                    min(255, rgb[2] + 35),
+                )
+                pygame.draw.rect(surf, shade, (x + 2, y + 2, cell_w - 4, cell_h - 4))
+        footer_y = grid_h + 8
+        pygame.draw.line(surf, (80, 80, 80), (pad, footer_y), (w - pad, footer_y), 1)
+        try:
+            font = pygame.font.SysFont('arial', max(14, w // 18))
+            t1 = font.render('footer_text1', True, (20, 20, 20))
+            t2 = font.render('footer_text2', True, (40, 40, 40))
+            surf.blit(t1, (w // 2 - t1.get_width() // 2, footer_y + 6))
+            surf.blit(t2, (w // 2 - t2.get_width() // 2, footer_y + 8 + t1.get_height()))
+        except Exception:
+            pass
+        return surf
+
+    def _wheel_preview_baseimage(self, rgb):
+        bio = BytesIO()
+        pygame.image.save(self._strip_preview_surface(rgb), bio, 'PNG')
+        bio.seek(0)
+        return BaseImage(bio)
+
+    def _on_wheel_color_changed(self, value, **kwargs):
+        """Persist wheel_color and refresh strip preview image."""
+        if not self._main_menu.is_enabled():
+            return
+        self.cfg.set(kwargs['section'], kwargs['option'], str(value))
+        self._changed = True
+        if self._wheel_strip_preview is not None:
+            self._wheel_strip_preview.set_image(self._wheel_preview_baseimage(tuple(value)))
 
     def _build_submenu_counters(self, title):
         menu = pgm.Menu(title=title.capitalize(),

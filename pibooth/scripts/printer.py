@@ -9,6 +9,7 @@ import cups
 from pibooth.utils import LOGGER, configure_logging
 from pibooth.config import PiConfigParser
 from pibooth.plugins import create_plugin_manager
+from pibooth.printer import resolve_cups_queue
 
 
 def main():
@@ -19,24 +20,21 @@ def main():
     config = PiConfigParser("~/.config/pibooth/pibooth.cfg", plugin_manager)
 
     conn = cups.Connection()
-    name = config.get('PRINTER', 'printer_name')
-
-    if not name or name.lower() == 'default':
-        name = conn.getDefault()
-        if not name and conn.getPrinters():
-            name = list(conn.getPrinters().keys())[0]  # Take first one
-    elif name not in conn.getPrinters():
-        name = None
+    configured = config.get('PRINTER', 'printer_name')
+    name, printers = resolve_cups_queue(conn, configured)
 
     if not name:
-        if name.lower() == 'default':
+        if not configured or configured.lower() == 'default':
             LOGGER.warning("No printer configured in CUPS (see http://localhost:631)")
-            return
+        elif printers:
+            LOGGER.warning(
+                "No printer named '%s' in CUPS. Available queues: %s",
+                configured, ', '.join(sorted(printers)))
         else:
-            LOGGER.warning("No printer named '%s' in CUPS (see http://localhost:631)", name)
-            return
-    else:
-        LOGGER.info("Connected to printer '%s'", name)
+            LOGGER.warning("No printer named '%s' in CUPS (no queues found)", configured)
+        return
+
+    LOGGER.info("Resolved printer queue '%s' (printer_name in config: %r)", name, configured)
 
     f = conn.getPPD(name)
     ppd = cups.PPD(f)

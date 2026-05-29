@@ -1,0 +1,54 @@
+# =============================================================================
+# Pibooth — Raspberry Pi 5 (64-bit Bookworm) / Linux
+# =============================================================================
+# Cài gói hệ thống *trước* khi pip (tránh lỗi build và thiếu thư viện C):
+#
+#   sudo apt update
+#   sudo apt install -y python3-venv python3-dev build-essential pkg-config \
+#     libsdl2-dev libsdl2-image-dev libsdl2-mixer-dev libsdl2-ttf-dev \
+#     libjpeg-dev libpng-dev libfreetype6-dev libportmidi-dev \
+#     libavformat-dev libavcodec-dev libswscale-dev \
+#     libcups2-dev cups \
+#     libgphoto2-dev   # chỉ nếu bạn dùng máy ảnh DSLR / gPhoto2
+#
+# Khuyến nghị: tạo venv rồi mới pip (tránh trộn với apt python):
+#
+#   cd /path/to/photobooth
+#   python3 -m venv .venv
+#   source .venv/bin/activate
+#   pip install --upgrade pip setuptools wheel
+#   pip install -r requirements.txt
+#   pip install -e .
+#
+# Lưu ý Pi 5: stack camera "picamera" cũ trên PyPI thường không dùng được;
+# nhiều cấu hình dùng OpenCV (USB cam / V4L2). Gói gphoto2 chỉ cần nếu có DSLR.
+#
+# =============================================================================
+
+# --- Core (khớp setup.py, ghim bản để giảm xung đột) ---
+Pillow>=10.4.0,<12
+pygame>=2.5.0,<3
+pygame-menu==4.0.7
+pygame-vkeyboard>=2.0.8
+psutil>=5.9.0,<7
+pluggy>=1.0.0,<2
+
+# --- GPIO (Pi 5: nên có rpi-lgpio cùng gpiozero) ---
+gpiozero>=2.0.0,<3
+RPi.GPIO>=0.7.1,<0.8
+rpi-lgpio>=0.4,<1
+
+# --- In ảnh (CUPS) ---
+pycups>=1.9.73,<3
+pycups-notify>=0.0.4,<1
+
+# --- Camera: OpenCV + NumPy (cặp bánh wheel ổn định trên aarch64) ---
+# Chỉ cài *một* trong hai: opencv-python HOẶC opencv-python-headless (không cả hai).
+opencv-python-headless>=4.8.0,<4.11
+numpy>=1.24.0,<2.1
+
+# --- DSLR / gPhoto2 (tùy chọn: bỏ comment nếu cần; cần libgphoto2-dev từ apt) ---
+# gphoto2>=2.5.0,<3
+
+# --- Package ứng dụng (editable, chạy pip từ thư mục gốc của repo này) ---
+-e .

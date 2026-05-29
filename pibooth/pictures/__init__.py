@@ -14,6 +14,15 @@ AUTO = 'auto'
 PORTRAIT = 'portrait'
 LANDSCAPE = 'landscape'
 
+# Default card 100×147.5 mm (10×14.75 cm; landscape = 147.5×100 mm). Portrait order below is (short, long).
+_MM_PER_INCH = 25.4
+_DEFAULT_MM_SHORT = 100.0
+_DEFAULT_MM_LONG = 147.5
+DEFAULT_PAPER_FORMAT_PORTRAIT_INCHES = (
+    _DEFAULT_MM_SHORT / _MM_PER_INCH,
+    _DEFAULT_MM_LONG / _MM_PER_INCH,
+)
+
 
 def get_filename(name):
     """Return absolute path to a picture located in the current package.
@@ -146,35 +155,37 @@ def get_best_orientation(captures):
     :rtype: str
     """
     is_portrait = captures[0].size[0] < captures[0].size[1]
-    if len(captures) == 1 or len(captures) == 4:
+    if len(captures) in (1, 4, 5, 6):
         if is_portrait:
             orientation = PORTRAIT
         else:
             orientation = LANDSCAPE
-    elif len(captures) == 2 or len(captures) == 3:
+    elif len(captures) in (2, 3):
         if is_portrait:
             orientation = LANDSCAPE
         else:
             orientation = PORTRAIT
     else:
-        raise ValueError("List of max 4 pictures expected, got {}".format(len(captures)))
+        raise ValueError("List of max 6 pictures expected, got {}".format(len(captures)))
     return orientation
 
 
-def get_picture_factory(captures, orientation=AUTO, paper_format=(4, 6), force_pil=False, dpi=600):
+def get_picture_factory(captures, orientation=AUTO, paper_format=None, force_pil=False, dpi=600):
     """Return the picture factory use to concatenate the captures.
 
     :param captures: list of captures to concatenate
     :type captures: list
     :param orientation: paper orientation
     :type orientation: str
-    :param paper_format: paper size in inches
+    :param paper_format: paper size in inches (portrait short, long); default 100×147.5 mm
     :type paper_format: tuple
     :param force_pil: force use PIL implementation
     :type force_pil: bool
     :param dpi: dot-per-inche resolution
     :type dpi: int
     """
+    if paper_format is None:
+        paper_format = DEFAULT_PAPER_FORMAT_PORTRAIT_INCHES
     assert orientation in (AUTO, PORTRAIT, LANDSCAPE), "Unknown orientation '{}'".format(orientation)
     if orientation == AUTO:
         orientation = get_best_orientation(captures)
@@ -183,7 +194,11 @@ def get_picture_factory(captures, orientation=AUTO, paper_format=(4, 6), force_p
     if paper_format[0] > paper_format[1]:
         paper_format = (paper_format[1], paper_format[0])
 
-    size = (paper_format[0] * dpi, paper_format[1] * dpi)
+    dpi = int(dpi)
+    size = (
+        int(round(float(paper_format[0]) * dpi)),
+        int(round(float(paper_format[1]) * dpi)),
+    )
     if orientation == LANDSCAPE:
         size = (size[1], size[0])
 
@@ -191,3 +206,78 @@ def get_picture_factory(captures, orientation=AUTO, paper_format=(4, 6), force_p
         return factory.PilPictureFactory(size[0], size[1], *captures)
 
     return factory.OpenCvPictureFactory(size[0], size[1], *captures)
+
+
+def output_dpi_from_cfg(cfg):
+    """``[PICTURE] output_dpi`` as int (default 600, minimum 72)."""
+    d = cfg.gettyped('PICTURE', 'output_dpi')
+    try:
+        d = int(d)
+    except (TypeError, ValueError):
+        d = 600
+    if d < 72:
+        d = 600
+    return d
+
+
+def print_pixel_size_from_cfg(cfg, captures=None):
+    """Final JPEG size in pixels from ``paper_format_inches`` × ``output_dpi`` and orientation.
+
+    For ``orientation = auto``, matches :func:`get_picture_factory` by resolving with
+    :func:`get_best_orientation` when *captures* is provided (same W×H as the built strip).
+    """
+    ori = cfg.get('PICTURE', 'orientation').strip().lower()
+    if ori == 'auto':
+        if captures is not None and len(captures) > 0:
+            bo = get_best_orientation(captures)
+            ori = 'landscape' if bo == LANDSCAPE else 'portrait'
+        else:
+            ori = 'portrait'
+    fmt = cfg.gettyped('PICTURE', 'paper_format_inches')
+    if not isinstance(fmt, (list, tuple)) or len(fmt) != 2:
+        fmt = DEFAULT_PAPER_FORMAT_PORTRAIT_INCHES
+    paper_format = (float(fmt[0]), float(fmt[1]))
+    if paper_format[0] > paper_format[1]:
+        paper_format = (paper_format[1], paper_format[0])
+    dpi = output_dpi_from_cfg(cfg)
+    size = (
+        int(round(float(paper_format[0]) * dpi)),
+        int(round(float(paper_format[1]) * dpi)),
+    )
+    if ori == 'landscape':
+        size = (size[1], size[0])
+    return size
+
+
+def print_pixel_size_from_frame(cfg, frame_path):
+    """JPEG (width, height) for print from frame aspect and ``paper_format_inches``.
+
+    Custom frame files are usually portrait (postcard). Using
+    :func:`get_best_orientation` on capture count (e.g. 3 photos → landscape strip)
+    would save a landscape JPEG and Windows/Canon drivers rotate it on portrait paper.
+    """
+    frame = Image.open(frame_path)
+    fw, fh = frame.size
+    fmt = cfg.gettyped('PICTURE', 'paper_format_inches')
+    if not isinstance(fmt, (list, tuple)) or len(fmt) != 2:
+        fmt = DEFAULT_PAPER_FORMAT_PORTRAIT_INCHES
+    paper_format = (float(fmt[0]), float(fmt[1]))
+    if paper_format[0] > paper_format[1]:
+        paper_format = (paper_format[1], paper_format[0])
+    dpi = output_dpi_from_cfg(cfg)
+    short_px = int(round(float(paper_format[0]) * dpi))
+    long_px = int(round(float(paper_format[1]) * dpi))
+    if fh > fw:
+        return (short_px, long_px)
+    return (long_px, short_px)
+
+
+def get_picture_factory_for_cfg(cfg, captures, orientation=None, force_pil=False, dpi=None):
+    """Like :func:`get_picture_factory` but reads ``[PICTURE] paper_format_inches`` and ``output_dpi``."""
+    ori = orientation if orientation is not None else cfg.get('PICTURE', 'orientation')
+    fmt = cfg.gettyped('PICTURE', 'paper_format_inches')
+    if not isinstance(fmt, (list, tuple)) or len(fmt) != 2:
+        fmt = DEFAULT_PAPER_FORMAT_PORTRAIT_INCHES
+    paper_format = (float(fmt[0]), float(fmt[1]))
+    d = dpi if dpi is not None else output_dpi_from_cfg(cfg)
+    return get_picture_factory(captures, ori, paper_format=paper_format, force_pil=force_pil, dpi=d)
