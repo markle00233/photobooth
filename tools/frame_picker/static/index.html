@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Chọn ảnh &amp; frame — Japanese Podcast</title>
+  <link rel="stylesheet" href="/static/app.css" />
+</head>
+<body>
+  <header class="top">
+    <h1>Photobooth — chọn ảnh &amp; khung</h1>
+    <p class="sub">Ảnh từ <code id="photos-dir">…</code> · Frame từ pibooth</p>
+  </header>
+
+  <main>
+    <section class="panel" id="step-photos">
+      <div class="panel-head">
+        <h2>1. Chọn ảnh</h2>
+        <span class="badge" id="photo-count-badge">0 / —</span>
+      </div>
+      <p class="hint" id="photo-hint">Chọn frame bên dưới để biết cần bao nhiêu ảnh (1, 3 hoặc 4).</p>
+      <div class="toolbar">
+        <label class="btn secondary">
+          Thêm ảnh từ máy
+          <input type="file" id="upload-input" accept="image/*" multiple hidden />
+        </label>
+      </div>
+      <div class="grid" id="photo-grid"></div>
+      <p class="empty" id="photo-empty" hidden>Thư mục chưa có ảnh — hãy chụp/copy vào folder hoặc dùng «Thêm ảnh từ máy».</p>
+    </section>
+
+    <section class="panel" id="step-frames">
+      <div class="panel-head">
+        <h2>2. Chọn khung (frame)</h2>
+        <span class="badge" id="frame-filter-badge">Tất cả</span>
+      </div>
+      <div class="frame-tabs" id="frame-tabs">
+        <button type="button" data-group="">Tất cả</button>
+        <button type="button" data-group="1">1 ảnh</button>
+        <button type="button" data-group="3">3 ảnh</button>
+        <button type="button" data-group="4">4 ảnh</button>
+      </div>
+      <div class="grid frames" id="frame-grid"></div>
+    </section>
+
+    <section class="panel actions">
+      <button type="button" class="btn primary" id="apply-btn" disabled>
+        Áp dụng &amp; xem trước in
+      </button>
+      <p class="hint" id="apply-hint">Chọn đủ ảnh và một frame để tiếp tục.</p>
+    </section>
+  </main>
+
+  <div class="overlay" id="preview-overlay" hidden>
+    <div class="preview-dialog" role="dialog" aria-labelledby="preview-title">
+      <header>
+        <h2 id="preview-title">Xác nhận in — Japanese Podcast</h2>
+        <button type="button" class="icon-btn" id="preview-close" aria-label="Đóng">×</button>
+      </header>
+      <div class="preview-body">
+        <img id="preview-img" alt="Ảnh đã ghép frame" />
+      </div>
+      <footer>
+        <button type="button" class="btn secondary" id="preview-back">Quay lại</button>
+        <button type="button" class="btn primary" id="preview-print">In ảnh</button>
+        <button type="button" class="btn secondary" id="preview-popup">Mở cửa sổ in</button>
+      </footer>
+    </div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
